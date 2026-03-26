@@ -1,0 +1,78 @@
+services:
+  ml-service:
+    build: .
+    container_name: tmatch-ml-api
+    restart: unless-stopped
+    ports:
+      - "8010:8010"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8010/ready > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 10s
+    environment:
+      QDRANT_HOST: ${QDRANT_HOST}
+      QDRANT_PORT: ${QDRANT_PORT}
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_MODEL: ${LLM_MODEL}
+      PG_HOST: ${PG_HOST}
+      PG_PORT: ${PG_PORT}
+      PG_USER: ${PG_USER}
+      PG_PASSWORD: ${PG_PASSWORD}
+      PG_DATABASE: ${PG_DATABASE}
+    depends_on:
+      qdrant:
+        condition: service_started
+      llm-proxy:
+        condition: service_healthy
+    networks:
+      - ml_internal
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: tmatch-qdrant
+    restart: unless-stopped
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - ml_internal
+
+  llm-proxy:
+    image: vllm/vllm-openai:latest
+    container_name: tmatch-llm-proxy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8199/health > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    profiles:
+      - gpu
+    volumes:
+      - huggingface_cache:/root/.cache/huggingface
+    command: >
+      --model Qwen/Qwen3-8B-AWQ
+      --served-model-name qwen3-8b
+      --host 0.0.0.0
+      --port 8199
+      --quantization awq
+      --max-model-len 4096
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    networks:
+      - ml_internal
+
+volumes:
+  qdrant_data:
+  huggingface_cache:
+
+networks:
+  ml_internal:
+    driver: bridge

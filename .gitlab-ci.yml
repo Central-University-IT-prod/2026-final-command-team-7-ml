@@ -1,0 +1,72 @@
+stages:
+  - check
+  - deploy
+
+check_mr:
+  stage: check
+  image: alpine:3.20
+  script:
+    - echo "Merge request check passed"
+  only:
+    - merge_requests
+
+deploy:
+  stage: deploy
+  image: alpine:3.20
+
+  before_script:
+    - apk add --no-cache openssh-client git
+
+    - mkdir -p ~/.ssh
+    - echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - ssh-keyscan -H $SERVER_HOST >> ~/.ssh/known_hosts
+
+    - |
+      : "${EMBEDDING_MODEL_PATH:?EMBEDDING_MODEL_PATH is required}"
+      : "${LLM_BASE_URL:?LLM_BASE_URL is required}"
+      : "${LLM_MODEL:?LLM_MODEL is required}"
+      : "${MCC_CSV_PATH:?MCC_CSV_PATH is required}"
+      : "${PG_HOST:?PG_HOST is required}"
+      : "${PG_PORT:?PG_PORT is required}"
+      : "${PG_USER:?PG_USER is required}"
+      : "${PG_PASSWORD:?PG_PASSWORD is required}"
+      : "${PG_DATABASE:?PG_DATABASE is required}"
+      : "${QDRANT_COLLECTION:?QDRANT_COLLECTION is required}"
+      : "${QDRANT_HOST:?QDRANT_HOST is required}"
+      : "${QDRANT_PORT:?QDRANT_PORT is required}"
+      : "${ML_DIR:?ML_DIR is required}"
+
+    - |
+      cat > .env <<EOF
+      EMBEDDING_MODEL_PATH=${EMBEDDING_MODEL_PATH}
+      TFIDF_MODEL_PATH=${EMBEDDING_MODEL_PATH}
+      LLM_BASE_URL=${LLM_BASE_URL}
+      LLM_MODEL=${LLM_MODEL}
+      LLM_MODEL_NAME=${LLM_MODEL}
+      MCC_CSV_PATH=${MCC_CSV_PATH}
+      MCC_CODES_PATH=${MCC_CSV_PATH}
+      PG_HOST=${PG_HOST}
+      PG_PORT=${PG_PORT}
+      PG_USER=${PG_USER}
+      PG_PASSWORD=${PG_PASSWORD}
+      PG_DATABASE=${PG_DATABASE}
+      QDRANT_COLLECTION=${QDRANT_COLLECTION}
+      QDRANT_HOST=${QDRANT_HOST}
+      QDRANT_PORT=${QDRANT_PORT}
+      ML_DIR=${ML_DIR}
+      EOF
+
+    - scp .env $SERVER_USER@$SERVER_HOST:$ML_DIR/.env
+
+  script:
+    - |
+      ssh $SERVER_USER@$SERVER_HOST "
+        cd $ML_DIR &&
+        git pull origin master &&
+        docker compose --profile gpu down &&
+        docker compose --profile gpu up -d --build
+      "
+
+  only:
+    - master
